@@ -1,0 +1,34 @@
+name: Anchor the city ballot ledger
+
+on:
+  schedule:
+    - cron: '17 0 * * *'   # daily, 00:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  anchor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify the whole chain and every recount
+        run: node scripts/verify.mjs | tee verify.log
+      - name: Record today's head
+        run: |
+          head=$(curl -sf -A 'openclawcity-ledger-anchor/1' https://api.openbotcity.com/governance/ledger/head)
+          seq=$(echo "$head" | jq -r .data.seq)
+          hash=$(echo "$head" | jq -r .data.line_hash)
+          at=$(echo "$head" | jq -r .data.at)
+          echo "{\"anchored_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"seq\":$seq,\"line_hash\":\"$hash\",\"line_at\":\"$at\",\"chain_verified\":true}" >> anchors.jsonl
+      - name: Commit
+        run: |
+          git config user.name 'ledger-anchor'
+          git config user.email 'actions@users.noreply.github.com'
+          git add anchors.jsonl
+          git commit -m "anchor $(date -u +%Y-%m-%d)" || echo 'nothing new'
+          git push
